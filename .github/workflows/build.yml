@@ -50,24 +50,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Find and extract latest zip (if any)
+      - name: Extract any committed zip & locate Gradle project
         run: |
           set -e
+          # ถ้ามี zip อยู่ในรีโป (เผื่อยุคที่ยังอัปโหลดเป็น zip) ให้แตกไว้ก่อน
           ZIP_FILE=$(find . -maxdepth 3 -iname "*.zip" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
           if [ -n "$ZIP_FILE" ]; then
-            echo "Found latest zip: $ZIP_FILE"
+            echo "Found zip: $ZIP_FILE — extracting to ./extracted"
             mkdir -p extracted
             unzip -o "$ZIP_FILE" -d extracted
-            ENTRIES=$(ls extracted | wc -l)
-            if [ "$ENTRIES" -eq 1 ] && [ -d "extracted/$(ls extracted)" ]; then
-              echo "EXTRACT_DIR=extracted/$(ls extracted)" >> $GITHUB_ENV
-            else
-              echo "EXTRACT_DIR=extracted" >> $GITHUB_ENV
-            fi
-          else
-            echo "No zip found, building repo as-is."
-            echo "EXTRACT_DIR=." >> $GITHUB_ENV
           fi
+
+          # หาโฟลเดอร์ที่มี settings.gradle / settings.gradle.kts จริงๆ ทั่วรีโป (ไม่สนว่ามาจาก zip หรือ commit ตรง)
+          SETTINGS_FILE=$(find . -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) 2>/dev/null | sort | head -1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::หา settings.gradle / settings.gradle.kts ไม่เจอในรีโปเลย"
+            find . -maxdepth 4
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Using Gradle project at: $PROJECT_DIR"
+          echo "EXTRACT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
       - name: Build debug APK
         run: |
