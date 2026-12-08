@@ -1,0 +1,88 @@
+name: NEXUS ZERO - Auto Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required SDK packages
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          echo "Installed SDK packages:"
+          sdkmanager --list_installed
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Find and extract latest zip (if any)
+        run: |
+          set -e
+          ZIP_FILE=$(find . -maxdepth 3 -iname "*.zip" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Found latest zip: $ZIP_FILE"
+            mkdir -p extracted
+            unzip -o "$ZIP_FILE" -d extracted
+            # ถ้า unzip แล้วมีแค่โฟลเดอร์เดียวข้างในให้ลงไปอีกชั้น (เผื่อ zip มันห่อโฟลเดอร์มาด้วย)
+            ENTRIES=$(ls extracted | wc -l)
+            if [ "$ENTRIES" -eq 1 ] && [ -d "extracted/$(ls extracted)" ]; then
+              echo "EXTRACT_DIR=extracted/$(ls extracted)" >> $GITHUB_ENV
+            else
+              echo "EXTRACT_DIR=extracted" >> $GITHUB_ENV
+            fi
+          else
+            echo "No zip found, building repo as-is."
+            echo "EXTRACT_DIR=." >> $GITHUB_ENV
+          fi
+
+      - name: Build debug APK
+        run: |
+          set -o pipefail
+          cd "$EXTRACT_DIR"
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace --warning-mode all
+          else
+            gradle assembleDebug --stacktrace --warning-mode all
+          fi
+
+      - name: Show APK
+        run: ls -lh "$EXTRACT_DIR/app/build/outputs/apk/debug/"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-ZERO-debug-apk
+          path: ${{ env.EXTRACT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            ${{ env.EXTRACT_DIR }}/app/build/reports
+            ${{ env.EXTRACT_DIR }}/app/build/outputs/logs
+          if-no-files-found: ignore
