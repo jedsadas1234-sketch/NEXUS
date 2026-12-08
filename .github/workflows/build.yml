@@ -53,7 +53,6 @@ jobs:
       - name: Extract any committed zip & locate Gradle project
         run: |
           set -e
-          # ถ้ามี zip อยู่ในรีโป (เผื่อยุคที่ยังอัปโหลดเป็น zip) ให้แตกไว้ก่อน
           ZIP_FILE=$(find . -maxdepth 3 -iname "*.zip" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
           if [ -n "$ZIP_FILE" ]; then
             echo "Found zip: $ZIP_FILE — extracting to ./extracted"
@@ -61,8 +60,9 @@ jobs:
             unzip -o "$ZIP_FILE" -d extracted
           fi
 
-          # หาโฟลเดอร์ที่มี settings.gradle / settings.gradle.kts จริงๆ ทั่วรีโป (ไม่สนว่ามาจาก zip หรือ commit ตรง)
-          SETTINGS_FILE=$(find . -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) 2>/dev/null | sort | head -1)
+          # เลือก settings.gradle ที่ "ตื้นที่สุด" (จำนวน / น้อยสุด) ไม่ใช่เรียงตัวอักษร
+          SETTINGS_FILE=$(find . -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) 2>/dev/null \
+            | awk '{ print gsub(/\//,"/"), $0 }' | sort -n | head -1 | cut -d' ' -f2-)
           if [ -z "$SETTINGS_FILE" ]; then
             echo "::error::หา settings.gradle / settings.gradle.kts ไม่เจอในรีโปเลย"
             find . -maxdepth 4
