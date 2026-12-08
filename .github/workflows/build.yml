@@ -22,26 +22,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK (manual cmdline-tools)
-        run: |
-          set -e
-          ANDROID_SDK_ROOT="$HOME/android-sdk"
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
-          cd "$ANDROID_SDK_ROOT/cmdline-tools"
-          curl -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q cmdline-tools.zip
-          rm cmdline-tools.zip
-          mv cmdline-tools latest
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
-
-      - name: Accept licenses & install SDK packages
+      - name: Install required SDK packages
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
           echo "Installed SDK packages:"
           sdkmanager --list_installed
 
@@ -50,32 +36,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract any committed zip & locate Gradle project
-        run: |
-          set -e
-          ZIP_FILE=$(find . -maxdepth 3 -iname "*.zip" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
-          if [ -n "$ZIP_FILE" ]; then
-            echo "Found zip: $ZIP_FILE — extracting to ./extracted"
-            mkdir -p extracted
-            unzip -o "$ZIP_FILE" -d extracted
-          fi
-
-          # เลือก settings.gradle ที่ "ตื้นที่สุด" (จำนวน / น้อยสุด) ไม่ใช่เรียงตัวอักษร
-          SETTINGS_FILE=$(find . -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) 2>/dev/null \
-            | awk '{ print gsub(/\//,"/"), $0 }' | sort -n | head -1 | cut -d' ' -f2-)
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "::error::หา settings.gradle / settings.gradle.kts ไม่เจอในรีโปเลย"
-            find . -maxdepth 4
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
-          echo "Using Gradle project at: $PROJECT_DIR"
-          echo "EXTRACT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-
       - name: Build debug APK
         run: |
           set -o pipefail
-          cd "$EXTRACT_DIR"
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace --warning-mode all
@@ -84,13 +47,13 @@ jobs:
           fi
 
       - name: Show APK
-        run: ls -lh "$EXTRACT_DIR/app/build/outputs/apk/debug/"
+        run: ls -lh app/build/outputs/apk/debug/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: NEXUS-ZERO-debug-apk
-          path: ${{ env.EXTRACT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload build reports on failure
@@ -99,6 +62,7 @@ jobs:
         with:
           name: build-reports
           path: |
-            ${{ env.EXTRACT_DIR }}/app/build/reports
-            ${{ env.EXTRACT_DIR }}/app/build/outputs/logs
+            app/build/reports
+            app/build/outputs/logs
           if-no-files-found: ignore
+          
